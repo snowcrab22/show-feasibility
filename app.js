@@ -614,6 +614,7 @@
     $("btn-gsheet").addEventListener("click", onOpenInSheets);
     $("btn-save").addEventListener("click", function () { onSave(false); });
     $("btn-save-new").addEventListener("click", function () { onSave(true); });
+    $("save-name").addEventListener("input", renderSaveButtons);
     $("btn-copy-saved").addEventListener("click", function () { if (savedFile) copyText(T.fileLink(savedFile.id), "Saved scenario link copied."); });
     $("btn-list-saved").addEventListener("click", onListSaved);
     $("saved-list").addEventListener("click", function (e) {
@@ -812,12 +813,23 @@
     $("saved-current").hidden = !linked;
     $("saved-current").textContent = !linked ? "" : "Showing saved scenario: " + savedFile.name +
       (savedFile.version ? " (v" + savedFile.version + (savedFile.savedBy ? ", " + savedFile.savedBy : "") + (savedFile.savedAt ? ", " + shortDate(savedFile.savedAt) : "") + ")" : "");
-    $("btn-save").textContent = linked ? "Save changes" : "Save";
-    $("btn-save-new").hidden = !linked;
     $("saved-link-field").hidden = !linked;
     $("saved-link").value = linked ? T.fileLink(savedFile.id) : "";
     if (linked) $("save-name").value = savedFile.name;
     else if (!$("save-name").value) $("save-name").placeholder = scenarioTitle(state.inputs);
+    renderSaveButtons();
+  }
+  // A new name means a new scenario: Save then makes a new saved scenario and leaves the open one as it was.
+  function isRenamed() {
+    var typed = $("save-name").value.trim();
+    return !!savedFile && !!typed && typed !== savedFile.name;
+  }
+  function renderSaveButtons() {
+    var linked = !!savedFile, renamed = isRenamed();
+    $("btn-save").textContent = !linked ? "Save" : renamed ? "Save as new" : "Save changes";
+    $("btn-save-new").hidden = !linked || renamed;
+    $("save-rename-hint").hidden = !renamed;
+    if (renamed) $("save-rename-hint").textContent = "New name, so this saves as a new scenario. “" + savedFile.name + "” stays as it is.";
   }
   function savedMsg(text, kind) {
     var m = $("saved-msg");
@@ -894,13 +906,15 @@
   }
   function onSave(asNew) {
     ensureUnlocked("Enter the team passcode to save.", function () {
-      var name = $("save-name").value.trim() || scenarioTitle(state.inputs);
-      var target = asNew || !savedFile ? null : savedFile;
+      var name = $("save-name").value.trim() || (savedFile ? savedFile.name : scenarioTitle(state.inputs));
+      var renamedFrom = !asNew && isRenamed() ? savedFile.name : null;
+      var target = asNew || !savedFile || renamedFrom ? null : savedFile;
       savedMsg("Saving…");
       T.save({ id: target ? target.id : null, baseVersion: target ? target.latestVersion : null, name: name,
         payload: T.buildPayload(state.inputs, state.n, name, M), summary: T.summary(last.inp, last.r) }).then(function (res) {
         setSavedFile({ id: res.id, name: name, version: res.version, latestVersion: res.version, savedBy: T.getAuth().who, savedAt: new Date().toISOString() });
-        if (!target) savedMsg("Saved. Copy the link below to share it.", "ok");
+        if (renamedFrom) savedMsg("Saved as a new scenario. “" + renamedFrom + "” is unchanged. Copy the link below to share it.", "ok");
+        else if (!target) savedMsg("Saved. Copy the link below to share it.", "ok");
         else if (res.overtook) savedMsg("Saved as v" + res.version + ". " + res.overtook.savedBy + " had saved v" + (res.version - 1) + " at " +
           shortTime(res.overtook.savedAt) + " after you opened it; theirs is in History.", "ok");
         else savedMsg("Saved changes as v" + res.version + ". The link stays the same.", "ok");
